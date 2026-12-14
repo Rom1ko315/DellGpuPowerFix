@@ -88,6 +88,18 @@ Uninstall: menu **4** (and **6** if you used 5), then delete `C:\ProgramData\Gpu
 - Try menu **5** (Dynamic Boost off). If the limit gets worse, undo with **6**.
 - Run menu **7** and open an issue with `diagnose.txt` and the log attached.
 
+## ⚠️ May break after a driver update
+
+The tool reads the power limit through `nvidia-smi`, whose fields and behavior change between
+driver versions, not always with a warning. For example, in driver 621.40 the `power.limit` field
+suddenly became `[N/A]`, and the first version of this tool silently stopped working.
+
+So whether this works depends on NVIDIA's vibe coders. If a driver update stops it from reading
+or fixing the limit, it has to be adapted to the new version. The easiest way is Claude Code or another
+AI agent (see [below](#improving-it-with-claude-code-or-another-ai-agent)); everything they need is in
+`AGENTS.md`. If you're a hardcore expert, you can do it yourself, though then what are you even
+doing in a repo like this one.
+
 ## Requirements and compatibility
 
 - Windows 10 2004+ / Windows 11 x64, NVIDIA driver with `nvidia-smi` (it ships with the driver).
