@@ -22,7 +22,7 @@ using System.Threading;
 static class GpuPowerGuard
 {
     const string TaskName = "GpuPowerGuard";
-    const string Version = "2.1.0";
+    const string Version = "2.1.1";
     static readonly string LogDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GpuPowerGuard");
     static readonly string LogFile = Path.Combine(LogDir, "gpu-power-guard.log");
     static readonly string FlagFile = Path.Combine(LogDir, "dynamic-boost-off.flag");
@@ -470,14 +470,32 @@ static class GpuPowerGuard
         catch (Exception e) { Err(e.Message); return 1; }
     }
 
-    static int RunWatch()
+    static int RunWatch(bool fromMenu)
     {
         Watch = true;
         bool created;
-        using (var m = new Mutex(true, @"Global\GpuPowerGuardWatch", out created))
+        Mutex m;
+        // the autostart copy runs as SYSTEM and owns this mutex; an admin user may get "access denied"
+        // when opening it - that also means "another watcher is already running"
+        try { m = new Mutex(true, @"Global\GpuPowerGuardWatch", out created); }
+        catch (UnauthorizedAccessException) { m = null; created = false; }
+        catch (WaitHandleCannotBeOpenedException) { m = null; created = false; }
+        if (!created)
         {
-            if (!created) { Info(T("Наблюдение уже запущено в другом процессе (автозапуск?) - второе не запускаю",
-                                   "Watch mode is already running in another process (autostart?) - not starting a second one")); return 0; }
+            if (m != null) m.Dispose();
+            if (!fromMenu)
+            {
+                Info(T("Наблюдение уже запущено в другом процессе (автозапуск?) - второе не запускаю",
+                       "Watch mode is already running in another process (autostart?) - not starting a second one"));
+                return 0;
+            }
+            Console.WriteLine(T("Наблюдение уже идёт в фоне (автозапуск). Показываю его лог в реальном времени, Enter - выход.\n",
+                                "Watch mode is already running in the background (autostart). Showing its log live, press Enter to exit.\n"));
+            TailLog();
+            return 0;
+        }
+        using (m)
+        {
             Info(T("Режим наблюдения запущен (", "Watch mode started (") + Version + T("), проверка каждые ", "), checking every ") + IntervalSec + T(" с", " s"));
             while (true)
             {
@@ -486,6 +504,44 @@ static class GpuPowerGuard
                 if (ok) Thread.Sleep(IntervalSec * 1000);
                 else { Warn(T("Пауза 10 минут перед следующей попыткой", "Waiting 10 minutes before the next attempt")); Thread.Sleep(600 * 1000); }
             }
+        }
+    }
+
+    // print the last lines of the log, then follow new lines until Enter
+    static void TailLog()
+    {
+        long pos = 0;
+        try
+        {
+            if (File.Exists(LogFile))
+            {
+                var lines = ReadShared(LogFile, 0, out pos).Replace("﻿", "").Split('\n');
+                foreach (var l in lines.Skip(Math.Max(0, lines.Length - 15)))
+                    if (l.Trim().Length > 0) Console.WriteLine(l.TrimEnd('\r'));
+            }
+        }
+        catch (Exception e) { Console.WriteLine(e.Message); }
+        while (true)
+        {
+            try { if (Console.KeyAvailable && Console.ReadKey(true).Key == ConsoleKey.Enter) return; }
+            catch { Console.ReadLine(); return; }
+            Thread.Sleep(1000);
+            try { string add = ReadShared(LogFile, pos, out pos); if (add.Length > 0) Console.Write(add.Replace("\r\n", "\n").Replace("\n", Environment.NewLine)); }
+            catch { }
+        }
+    }
+
+    static string ReadShared(string path, long from, out long end)
+    {
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            if (fs.Length < from) from = 0; // log was rotated
+            fs.Seek(from, SeekOrigin.Begin);
+            var bytes = new byte[fs.Length - from];
+            int n = 0;
+            while (n < bytes.Length) { int r = fs.Read(bytes, n, bytes.Length - n); if (r <= 0) break; n += r; }
+            end = from + n;
+            return new UTF8Encoding(false).GetString(bytes, 0, n);
         }
     }
 
@@ -508,18 +564,22 @@ static class GpuPowerGuard
         Console.Write(T("\nВыбор: ", "\nChoice: "));
         string c = (Console.ReadLine() ?? "").Trim();
         Console.WriteLine();
-        int code;
-        switch (c)
+        int code = 1;
+        try
         {
-            case "1": code = Once(); break;
-            case "2": code = RunWatch(); break;
-            case "3": code = InstallTask(langArg); break;
-            case "4": code = RemoveTask(); break;
-            case "5": code = BoostOff(); break;
-            case "6": code = BoostOn(); break;
-            case "7": code = Diagnose(); break;
-            default: return 0;
+            switch (c)
+            {
+                case "1": code = Once(); break;
+                case "2": return RunWatch(true); // returns only after Enter in the live log view
+                case "3": code = InstallTask(langArg); break;
+                case "4": code = RemoveTask(); break;
+                case "5": code = BoostOff(); break;
+                case "6": code = BoostOn(); break;
+                case "7": code = Diagnose(); break;
+                default: return 0;
+            }
         }
+        catch (Exception e) { Err(T("Ошибка: ", "Error: ") + e.Message); }
         WaitEnter();
         return code;
     }
@@ -612,7 +672,7 @@ static class GpuPowerGuard
         if (a.Contains("boost-off")) return BoostOff();
         if (a.Contains("boost-on")) return BoostOn();
         if (a.Contains("diagnose")) return Diagnose();
-        if (a.Contains("watch")) return RunWatch();
+        if (a.Contains("watch")) return RunWatch(false);
         if (a.Contains("once")) return Once();
         return Menu(langArg);
     }

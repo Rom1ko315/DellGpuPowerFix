@@ -63,7 +63,13 @@ try `--boost-off`, or find what triggers the cap (sleep/resume, charger, CPU loa
 8. **Two copies of the exe.** Autostart runs `C:\ProgramData\GpuPowerGuard\GpuPowerGuard.exe`.
    After rebuilding, run `--install` again: it stops the task, copies the exe and starts it.
    Two watchers cannot fight: mutex `Global\GpuPowerGuardWatch`, the second one exits.
-9. **Bilingual UI**: every user-visible string goes through `T("русский", "English")`.
+9. **The watch mutex belongs to SYSTEM.** The autostart copy creates `Global\GpuPowerGuardWatch` as SYSTEM,
+   so an elevated user process gets `UnauthorizedAccessException` when opening it (v2.1.0 crashed on menu 2).
+   Treat access denied as "already running". From the menu, item 2 then shows the background log live (`TailLog()`).
+   Test it elevated with the autostart task running: `echo 2| GpuPowerGuard.exe` via RunAs.
+10. **The exe on the Desktop may be locked** by an open menu window: `build.cmd` then fails with CS0016.
+    Build to another path or ask the user to close the window. Never kill their process.
+11. **Bilingual UI**: every user-visible string goes through `T("русский", "English")`.
    The language comes from `CurrentUICulture` (`ru` → Russian) or `--lang en|ru`.
    `--install` passes `--lang` to the task only if it was given explicitly.
 
@@ -124,6 +130,8 @@ The exe is not code-signed (SmartScreen warns).
 - 2026-12-14: driver 621.40 broke it (`[N/A]`); a Go port failed on PowerShell output.
   Rewritten as a C# exe (v2.0): fixed by step 3, autostart on. Stuck again 5 min later and the watcher fixed it.
 - 2026-12-14: v2.1.0, bilingual UI (ru/en), first public release.
+- 2026-12-14: v2.1.1, menu item 2 crashed with "access denied" on `Global\GpuPowerGuardWatch` while the
+  autostart copy (SYSTEM) was running. Now it shows the background log live; menu errors no longer crash the window.
 
 ## Open questions
 
