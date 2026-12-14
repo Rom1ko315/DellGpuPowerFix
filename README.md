@@ -1,37 +1,21 @@
+<!-- Language: English first, Русский ниже -->
 # GpuPowerGuard
 
-Un-sticks an NVIDIA laptop GPU whose power limit got stuck at ~20–30 W.
-Снимает залипание видеокарты NVIDIA в ноутбуке на 20–30 Вт.
-
-**[⬇ Download / Скачать](https://github.com/Rom1ko315/GpuPowerGuard/releases/latest)**
-
-**Tested on · Проверено на** (v2.1.0, 2026-12-14):
-
-| | |
-|---|---|
-| Laptop · Ноутбук | Dell Precision 7770 |
-| GPU · Видеокарта | NVIDIA RTX A3000 12GB Laptop GPU (115 W default, 130 W with Dynamic Boost) |
-| NVIDIA driver · Драйвер | **621.40** (CUDA 13.5): the only version it is verified on · единственная проверенная версия |
-| OS · Система | Windows 11 Pro x64 |
-
-🇬🇧 Older drivers (before 621) should work through the `power.limit` fallback but were not re-tested.
-Newer drivers may break it, see "May break after a driver update" below.
-Other laptops with NVIDIA Dynamic Boost will probably work but are unverified; reports are welcome.
-
-🇷🇺 Более старые драйверы (до 621) должны работать через запасное поле `power.limit`, но заново не проверялись.
-Более новые могут сломать программу, см. «Может сломаться после обновления драйвера» ниже.
-Другие ноутбуки с NVIDIA Dynamic Boost, скорее всего, подойдут, но не проверены. Отчёты приветствуются.
-
-**Choose a language (click to expand) · Выбери язык (нажми, чтобы развернуть):**
-
-<details>
-<summary><b>🇬🇧 English</b></summary>
+**🇬🇧 English** · [🇷🇺 Русский](#-русский)
 
 **Un-sticks an NVIDIA laptop GPU whose power limit got stuck at ~20–30 W.**
 
 A small Windows tool (one ~40 KB exe, no installer, no PowerShell, no .NET download)
 that watches the GPU power limit and brings it back to the default when the platform
 silently caps it, then keeps watching in the background.
+
+> ⬇️ **Download (one exe, no install) → [latest release »](https://github.com/Rom1ko315/GpuPowerGuard/releases/latest)**
+>
+> 🧪 **Tested on:** Dell Precision 7770 · NVIDIA RTX A3000 12GB Laptop GPU · driver **621.40** · Windows 11 x64
+>
+> ⚠️ **May break after an NVIDIA driver update**, see [why](#️-may-break-after-a-driver-update).
+
+---
 
 ## The problem
 
@@ -127,10 +111,19 @@ doing in a repo like this one.
 
 ## Requirements and compatibility
 
-- Windows 10 2004+ / Windows 11 x64, NVIDIA driver with `nvidia-smi` (it ships with the driver).
-- .NET Framework 4.x (built into Windows).
-- **Tested on:** Dell Precision 7770, NVIDIA RTX A3000 12GB Laptop GPU, driver 621.40.
-  Should work on other laptops with NVIDIA Dynamic Boost; reports are welcome.
+**Tested on** (v2.1.0, 2026-12-14):
+
+| | |
+|---|---|
+| Laptop | Dell Precision 7770 |
+| GPU | NVIDIA RTX A3000 12GB Laptop GPU (115 W default, 130 W with Dynamic Boost) |
+| NVIDIA driver | **621.40** (CUDA 13.5), the only verified version |
+| OS | Windows 11 Pro x64 |
+
+- Needs Windows 10 2004+ / Windows 11 x64, an NVIDIA driver with `nvidia-smi` (it ships with the driver), and .NET Framework 4.x (built into Windows).
+- Older drivers (before 621) should work through the `power.limit` fallback but were not re-tested.
+  Newer drivers may break it, see [May break after a driver update](#️-may-break-after-a-driver-update).
+- Other laptops with NVIDIA Dynamic Boost will probably work but are unverified; reports are welcome.
 
 ## Build from source
 
@@ -167,16 +160,26 @@ run `build.cmd`, then `GpuPowerGuard.exe --install` (menu 3) so the background c
 
 [MIT](LICENSE)
 
-</details>
+---
+---
 
-<details>
-<summary><b>🇷🇺 Русский</b></summary>
+# 🇷🇺 Русский
+
+[🇬🇧 English](#gpupowerguard) · **🇷🇺 Русский**
 
 **Снимает «залипание» видеокарты NVIDIA в ноутбуке на 20–30 Вт.**
 
 Маленькая программа для Windows: один exe на ~40 КБ, без установщика, без PowerShell
 и без скачивания .NET. Она следит за лимитом мощности видеокарты и возвращает его к штатному,
 когда платформа ноутбука его молча урезает. Дальше продолжает следить в фоне.
+
+> ⬇️ **Скачать (один exe, без установки) → [последний релиз »](https://github.com/Rom1ko315/GpuPowerGuard/releases/latest)**
+>
+> 🧪 **Проверено на:** Dell Precision 7770 · NVIDIA RTX A3000 12GB Laptop GPU · драйвер **621.40** · Windows 11 x64
+>
+> ⚠️ **Может сломаться после обновления драйвера NVIDIA**, см. [почему](#️-может-сломаться-после-обновления-драйвера).
+
+---
 
 ## Проблема
 
@@ -273,10 +276,19 @@ Innovation Platform Framework и контроллером ноутбука (EC).
 
 ## Требования и совместимость
 
-- Windows 10 2004+ / Windows 11 x64, драйвер NVIDIA с `nvidia-smi` (он идёт в комплекте с драйвером).
-- .NET Framework 4.x (встроен в Windows).
-- **Проверено на:** Dell Precision 7770, NVIDIA RTX A3000 12GB Laptop GPU, драйвер 621.40.
-  Должно работать и на других ноутбуках с NVIDIA Dynamic Boost. Буду рад отчётам.
+**Проверено на** (v2.1.0, 14.12.2026):
+
+| | |
+|---|---|
+| Ноутбук | Dell Precision 7770 |
+| Видеокарта | NVIDIA RTX A3000 12GB Laptop GPU (115 Вт штатно, 130 Вт с Dynamic Boost) |
+| Драйвер NVIDIA | **621.40** (CUDA 13.5), единственная проверенная версия |
+| Система | Windows 11 Pro x64 |
+
+- Нужны Windows 10 2004+ / Windows 11 x64, драйвер NVIDIA с `nvidia-smi` (он идёт в комплекте с драйвером) и .NET Framework 4.x (встроен в Windows).
+- Более старые драйверы (до 621) должны работать через запасное поле `power.limit`, но заново не проверялись.
+  Более новые могут сломать программу, см. [Может сломаться после обновления драйвера](#️-может-сломаться-после-обновления-драйвера).
+- Другие ноутбуки с NVIDIA Dynamic Boost, скорее всего, подойдут, но не проверены. Отчёты приветствуются.
 
 ## Сборка из исходников
 
@@ -313,5 +325,3 @@ claude
 ## Лицензия
 
 [MIT](LICENSE)
-
-</details>

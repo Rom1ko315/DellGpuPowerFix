@@ -1,8 +1,9 @@
 # GpuPowerGuard: notes for coding agents
 
-User-facing docs: `README.md`, one file with two collapsible `<details>` sections (English and
-Russian, both collapsed) so the language switches in place on GitHub. Keep both sections in sync and keep
-blank lines after `<summary>` and before `</details>`, or GitHub stops rendering Markdown inside.
+User-facing docs: `README.md`, one file: English first, then `# 🇷🇺 Русский`. The language switch is
+an in-page anchor link under each title (`[🇷🇺 Русский](#-русский)` / `[🇬🇧 English](#gpupowerguard)`),
+the same layout as the owner's other repos. Keep both halves in sync; heading anchors with ⚠️ keep the
+invisible U+FE0F, so test links on GitHub after renaming a heading.
 This file has verified facts and the pitfalls already hit. Read it before changing anything.
 
 ## Reference machine (2026-12-14)
