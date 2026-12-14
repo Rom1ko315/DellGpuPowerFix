@@ -1,0 +1,7 @@
+# build output (published as release assets)
+*.exe
+*.pdb
+# local only: old versions and logs
+old/
+*.log
+diagnose.txt
