@@ -14,10 +14,11 @@ Un-sticks an NVIDIA laptop GPU whose power limit got stuck at ~20–30 W.
 | NVIDIA driver · Драйвер | **621.40** (CUDA 13.5): the only version it is verified on · единственная проверенная версия |
 | OS · Система | Windows 11 Pro x64 |
 
-Older drivers (before 621) should work through the `power.limit` fallback but were not re-tested.
+🇬🇧 Older drivers (before 621) should work through the `power.limit` fallback but were not re-tested.
 Newer drivers may break it, see "May break after a driver update" below.
 Other laptops with NVIDIA Dynamic Boost will probably work but are unverified; reports are welcome.
-Более старые драйверы (до 621) должны работать через запасное поле `power.limit`, но заново не проверялись.
+
+🇷🇺 Более старые драйверы (до 621) должны работать через запасное поле `power.limit`, но заново не проверялись.
 Более новые могут сломать программу, см. «Может сломаться после обновления драйвера» ниже.
 Другие ноутбуки с NVIDIA Dynamic Boost, скорее всего, подойдут, но не проверены. Отчёты приветствуются.
 
