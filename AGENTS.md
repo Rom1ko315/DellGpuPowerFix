@@ -1,7 +1,7 @@
 # GpuPowerGuard: notes for coding agents
 
-User-facing docs: `README.md`, one file with two collapsible `<details>` sections (English open,
-Russian collapsed) so the language switches in place on GitHub. Keep both sections in sync and keep
+User-facing docs: `README.md`, one file with two collapsible `<details>` sections (English and
+Russian, both collapsed) so the language switches in place on GitHub. Keep both sections in sync and keep
 blank lines after `<summary>` and before `</details>`, or GitHub stops rendering Markdown inside.
 This file has verified facts and the pitfalls already hit. Read it before changing anything.
 

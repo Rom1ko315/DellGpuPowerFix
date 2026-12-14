@@ -1,8 +1,13 @@
 # GpuPowerGuard
 
-**Language / Язык:** click a section to expand · нажми на раздел, чтобы развернуть
+Un-sticks an NVIDIA laptop GPU whose power limit got stuck at ~20–30 W.
+Снимает залипание видеокарты NVIDIA в ноутбуке на 20–30 Вт.
 
-<details open>
+**[⬇ Download / Скачать](https://github.com/Rom1ko315/GpuPowerGuard/releases/latest)**
+
+**Choose a language (click to expand) · Выбери язык (нажми, чтобы развернуть):**
+
+<details>
 <summary><b>🇬🇧 English</b></summary>
 
 **Un-sticks an NVIDIA laptop GPU whose power limit got stuck at ~20–30 W.**
