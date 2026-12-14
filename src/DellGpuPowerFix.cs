@@ -1,8 +1,9 @@
-// GpuPowerGuard - watches the NVIDIA laptop GPU power limit and un-sticks it when it gets stuck at ~20-30 W.
-// No PowerShell inside: nvidia-smi, pnputil, schtasks, WMI only.
+// DellGpuPowerFix - fix for the "Dell 30W bug": un-sticks an NVIDIA laptop GPU whose power limit got stuck at ~20-30 W.
+// Run it when the GPU is stuck: it checks the limit and repairs it. No background service, no autostart.
+// No PowerShell inside: nvidia-smi, pnputil, schtasks (only to remove old autostart tasks), WMI.
 // UI language: Russian if Windows UI is Russian, English otherwise; override with --lang en|ru.
 // Build: build.cmd (C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe, C# 5).
-// Log: C:\ProgramData\GpuPowerGuard\gpu-power-guard.log
+// Log: C:\ProgramData\DellGpuPowerFix\dell-gpu-power-fix.log
 // License: MIT
 using System;
 using System.Collections.Generic;
@@ -13,31 +14,29 @@ using System.IO;
 using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
-using System.Security;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
 using System.Threading;
 
-static class GpuPowerGuard
+static class DellGpuPowerFix
 {
-    const string TaskName = "GpuPowerGuard";
-    const string Version = "2.1.1";
-    static readonly string LogDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GpuPowerGuard");
-    static readonly string LogFile = Path.Combine(LogDir, "gpu-power-guard.log");
+    const string Version = "2.2.0";
+    static readonly string LogDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "DellGpuPowerFix");
+    static readonly string LogFile = Path.Combine(LogDir, "dell-gpu-power-fix.log");
     static readonly string FlagFile = Path.Combine(LogDir, "dynamic-boost-off.flag");
     static readonly string DiagFile = Path.Combine(LogDir, "diagnose.txt");
+    // autostart tasks of older versions (GpuPowerGuard <= 2.1.1 and early DellGpuPowerFix builds); removed on start
+    static readonly string[] OldTaskNames = { "GpuPowerGuard", "DellGpuPowerFix" };
+    static readonly string LegacyDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "GpuPowerGuard");
     static readonly string Sys32 = Environment.GetFolderPath(Environment.SpecialFolder.System);
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     static bool Ru = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru";
     static string T(string ru, string en) { return Ru ? ru : en; }
 
-    static bool Watch;
-    static int IntervalSec = 60, SettleSec = 15, StuckPct = 50;
+    static int SettleSec = 15, StuckPct = 50;
     static string NvSmi;
-    static bool LastOk;
-    static DateTime LastGpuRestart = DateTime.MinValue;
 
     // ---------------- WinAPI ----------------
     [StructLayout(LayoutKind.Sequential)]
@@ -202,7 +201,8 @@ static class GpuPowerGuard
         catch (Exception e) { Warn(T("Не удалось получить список устройств: ", "Cannot list devices: ") + e.Message); }
         return list;
     }
-    static List<Dev> Npcf() { return Devices("Name LIKE '%NVIDIA Platform Controller%'"); }
+    // NVPCF = NVIDIA Platform Controllers and Framework (Dynamic Boost)
+    static List<Dev> Nvpcf() { return Devices("Name LIKE '%NVIDIA Platform Controller%'"); }
     static List<Dev> NvidiaGpus() { return Devices("PNPClass = 'Display' AND Name LIKE '%NVIDIA%'"); }
 
     static bool Pnp(string verb, Dev d)
@@ -227,7 +227,7 @@ static class GpuPowerGuard
         Thread.Sleep(SettleSec * 1000);
     }
 
-    // Intel services that split the power budget between CPU and GPU (Dynamic Tuning / Innovation Platform Framework)
+    // Intel services that split the power budget between CPU and GPU (Intel DTT / Innovation Platform Framework)
     static readonly string[] IntelServices = { "ipfsvc", "dptftcs", "esifsvc" };
 
     static void RestartIntelServices()
@@ -255,16 +255,10 @@ static class GpuPowerGuard
     static bool Repair()
     {
         var p = GetPower();
-        if (!IsStuck(p))
-        {
-            if (!(Watch && LastOk)) Info("OK: " + p);
-            LastOk = true;
-            return true;
-        }
+        if (!IsStuck(p)) { Info("OK: " + p); return true; }
         if (OnBattery())
         {
-            if (!Watch || LastOk) Warn(T("Работа от батареи - урезание штатное, пропускаю. ", "On battery - the cut is normal, skipping. ") + p);
-            LastOk = false;
+            Warn(T("Работа от батареи - урезание штатное, пропускаю. ", "On battery - the cut is normal, skipping. ") + p);
             return true;
         }
         // make sure it is not a short dip: 3 readings over ~10 s
@@ -272,60 +266,48 @@ static class GpuPowerGuard
         {
             Thread.Sleep(5000);
             p = GetPower();
-            if (!IsStuck(p)) { Info(T("Лимит вернулся сам: ", "Limit recovered by itself: ") + p); LastOk = true; return true; }
+            if (!IsStuck(p)) { Info(T("Лимит вернулся сам: ", "Limit recovered by itself: ") + p); return true; }
         }
 
-        LastOk = false;
         Warn(T("ПРОБЛЕМА: ", "PROBLEM: ") + p);
         bool boostOff = File.Exists(FlagFile);
 
         // step 1: NVIDIA Platform Controllers and Framework (Dynamic Boost)
-        var npcf = Npcf().Where(d => !d.Disabled).ToList();
-        if (!boostOff && npcf.Count > 0)
+        var nvpcf = Nvpcf().Where(d => !d.Disabled).ToList();
+        if (!boostOff && nvpcf.Count > 0)
         {
-            RestartDevs(T("Шаг 1", "Step 1"), npcf);
+            RestartDevs(T("Шаг 1", "Step 1"), nvpcf);
             if (Fixed("1")) return true;
         }
         else if (!boostOff) Warn(T("NVIDIA Platform Controllers and Framework не найден", "NVIDIA Platform Controllers and Framework not found"));
 
-        // step 2: Intel Dynamic Tuning services + NPCF again
+        // step 2: Intel DTT services + NVPCF again
         RestartIntelServices();
         Thread.Sleep(5000);
-        if (!boostOff && npcf.Count > 0) RestartDevs(T("Шаг 2", "Step 2"), npcf); else Thread.Sleep(SettleSec * 1000);
+        if (!boostOff && nvpcf.Count > 0) RestartDevs(T("Шаг 2", "Step 2"), nvpcf); else Thread.Sleep(SettleSec * 1000);
         if (Fixed("2")) return true;
 
         // step 3: the display adapter itself (screen blinks, 3D apps may crash)
         var gpus = NvidiaGpus();
         if (gpus.Count > 0)
         {
-            var cur = GetPower();
-            if (Watch && (DateTime.Now - LastGpuRestart).TotalMinutes < 60)
-                Warn(T("Шаг 3 пропущен: видеоадаптер уже перезапускался меньше часа назад",
-                       "Step 3 skipped: the display adapter was restarted less than an hour ago"));
-            else if (Watch && !double.IsNaN(cur.Util) && cur.Util > 15)
-                Warn(T("Шаг 3 пропущен: видеокарта занята (", "Step 3 skipped: the GPU is busy (") + F(cur.Util)
-                     + T("%), не роняю программы", "%), not crashing your apps"));
-            else
-            {
-                LastGpuRestart = DateTime.Now;
-                RestartDevs(T("Шаг 3", "Step 3"), gpus);
-                if (Fixed("3")) return true;
-            }
+            RestartDevs(T("Шаг 3", "Step 3"), gpus);
+            if (Fixed("3")) return true;
         }
 
-        Err(T("Автоисправление не помогло. Варианты: (1) меню -> 5 'Отключить Dynamic Boost навсегда'; " +
-              "(2) BIOS -> тепловой режим Optimized/Ultra Performance, не Quiet/Cool; (3) родной блок питания полной мощности, не USB-C; " +
-              "(4) меню -> 7 'Диагностика' и посмотреть ",
-              "Auto-repair failed. Options: (1) menu -> 5 'Disable Dynamic Boost permanently'; " +
-              "(2) BIOS -> thermal mode Optimized/Ultra Performance, not Quiet/Cool; (3) use the full-power OEM barrel charger, not USB-C; " +
-              "(4) menu -> 7 'Diagnostics' and check ") + DiagFile);
+        Err(T("Автоисправление не помогло. Варианты: (1) меню -> 2 'Отключить Dynamic Boost навсегда'; " +
+              "(2) отключить 'Intel Integrated Sensor Solution' и быстрый запуск Windows, сбросить контроллер (см. README); " +
+              "(3) родной блок питания полной мощности, не USB-C; (4) меню -> 4 'Диагностика' и посмотреть ",
+              "Auto-repair failed. Options: (1) menu -> 2 'Disable Dynamic Boost permanently'; " +
+              "(2) disable 'Intel Integrated Sensor Solution' and Windows Fast Startup, reset the EC (see README); " +
+              "(3) use the full-power OEM barrel charger, not USB-C; (4) menu -> 4 'Diagnostics' and check ") + DiagFile);
         return false;
     }
 
     static bool Fixed(string step)
     {
         var p = GetPower();
-        if (!IsStuck(p)) { Info(T("Исправлено на шаге ", "Fixed at step ") + step + ": " + p); LastOk = true; return true; }
+        if (!IsStuck(p)) { Info(T("Исправлено на шаге ", "Fixed at step ") + step + ": " + p); return true; }
         Warn(T("Шаг ", "Step ") + step + T(" не помог: ", " did not help: ") + p);
         return false;
     }
@@ -334,7 +316,7 @@ static class GpuPowerGuard
     static void EnforceBoostOff()
     {
         if (!File.Exists(FlagFile)) return;
-        foreach (var d in Npcf().Where(x => !x.Disabled))
+        foreach (var d in Nvpcf().Where(x => !x.Disabled))
         {
             Warn(T("Dynamic Boost снова включён (обновление драйвера?) - отключаю '", "Dynamic Boost is back on (driver update?) - disabling '") + d.Name + "'");
             Pnp("disable-device", d);
@@ -343,22 +325,22 @@ static class GpuPowerGuard
 
     static int BoostOff()
     {
-        var list = Npcf();
+        var list = Nvpcf();
         if (list.Count == 0) { Err(T("NVIDIA Platform Controllers and Framework не найден", "NVIDIA Platform Controllers and Framework not found")); return 1; }
         Info(T("До: ", "Before: ") + SafePower());
         foreach (var d in list.Where(x => !x.Disabled)) { Info(T("Отключаю '", "Disabling '") + d.Name + "'"); Pnp("disable-device", d); }
         File.WriteAllText(FlagFile, "Dynamic Boost off " + DateTime.Now.ToString(Inv));
         Thread.Sleep(SettleSec * 1000);
         Info(T("После: ", "After: ") + SafePower());
-        Info(T("Dynamic Boost отключён навсегда. Режим наблюдения (автозапуск) будет держать его выключенным. Вернуть: меню -> 6",
-               "Dynamic Boost is disabled permanently. Watch mode (autostart) keeps it off. To undo: menu -> 6"));
+        Info(T("Dynamic Boost отключён навсегда. Если обновление драйвера включит его снова, пункт 1 отключит его обратно. Вернуть: меню -> 3",
+               "Dynamic Boost is disabled permanently. If a driver update turns it back on, menu item 1 disables it again. To undo: menu -> 3"));
         return 0;
     }
 
     static int BoostOn()
     {
         try { File.Delete(FlagFile); } catch { }
-        foreach (var d in Npcf().Where(x => x.Disabled)) { Info(T("Включаю '", "Enabling '") + d.Name + "'"); Pnp("enable-device", d); }
+        foreach (var d in Nvpcf().Where(x => x.Disabled)) { Info(T("Включаю '", "Enabling '") + d.Name + "'"); Pnp("enable-device", d); }
         Thread.Sleep(SettleSec * 1000);
         Info(T("Dynamic Boost включён. ", "Dynamic Boost is on. ") + SafePower());
         return 0;
@@ -371,13 +353,13 @@ static class GpuPowerGuard
     {
         var sb = new StringBuilder();
         int code;
-        sb.AppendLine("GpuPowerGuard " + Version + " diagnose " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", Inv));
+        sb.AppendLine("DellGpuPowerFix " + Version + " diagnose " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", Inv));
         sb.AppendLine("State: " + SafePower());
         SYSTEM_POWER_STATUS s; GetSystemPowerStatus(out s);
         sb.AppendLine("Power: ACLineStatus=" + s.ACLineStatus + " (1=AC), battery " + s.BatteryLifePercent + "%");
         sb.AppendLine("Dynamic Boost permanently off: " + File.Exists(FlagFile));
         sb.AppendLine("\n--- devices");
-        foreach (var d in Npcf().Concat(NvidiaGpus()).Concat(Devices("Name LIKE '%Dynamic Tuning%'")))
+        foreach (var d in Nvpcf().Concat(NvidiaGpus()).Concat(Devices("Name LIKE '%Dynamic Tuning%' OR Name LIKE '%Integrated Sensor%' OR Name LIKE '%ISS Dynamic%'")))
             sb.AppendLine(string.Format("{0} | code {1}{2} | {3}", d.Name, d.Err, d.Disabled ? " (disabled)" : "", d.Id));
         sb.AppendLine("\n--- services");
         foreach (var n in IntelServices)
@@ -412,55 +394,32 @@ static class GpuPowerGuard
         return 0;
     }
 
-    // ---------------- autostart ----------------
-    static int Schtasks(string args) { int code; string o = Run(Path.Combine(Sys32, "schtasks.exe"), args, out code); if (code != 0) Warn("schtasks: " + o); return code; }
-
-    static int InstallTask(string extraArgs)
+    // ---------------- cleanup after older versions ----------------
+    // Older versions had a background watcher started by a scheduled task. That feature is gone:
+    // remove those tasks (stopping the old watcher) and keep the "Dynamic Boost off" setting.
+    static void CleanupOldVersions()
     {
-        string exe = Process.GetCurrentProcess().MainModule.FileName;
-        string dest = Path.Combine(LogDir, "GpuPowerGuard.exe");
-        int dummy;
-        Run(Path.Combine(Sys32, "schtasks.exe"), "/End /TN " + TaskName, out dummy);
-        if (!string.Equals(Path.GetFullPath(exe), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+        var schtasks = Path.Combine(Sys32, "schtasks.exe");
+        foreach (var name in OldTaskNames)
         {
-            Exception last = null;
-            for (int i = 0; i < 10; i++)
-            {
-                try { File.Copy(exe, dest, true); last = null; break; } catch (Exception e) { last = e; Thread.Sleep(1000); }
-            }
-            if (last != null) { Err(T("Не удалось скопировать exe в ", "Cannot copy the exe to ") + dest + ": " + last.Message); return 1; }
+            int code;
+            Run(schtasks, "/Query /TN " + name, out code);
+            if (code != 0) continue;
+            Run(schtasks, "/End /TN " + name, out code);
+            Run(schtasks, "/Delete /TN " + name + " /F", out code);
+            if (code == 0) Info(T("Удалена задача автозапуска старой версии: ", "Removed the autostart task of an older version: ") + name);
+            else Warn(T("Не удалось удалить задачу автозапуска ", "Cannot remove the autostart task ") + name);
         }
-        string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n" +
-"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n" +
-"  <RegistrationInfo><Description>GpuPowerGuard: keeps the NVIDIA GPU power limit from getting stuck</Description></RegistrationInfo>\r\n" +
-"  <Triggers><BootTrigger><Enabled>true</Enabled><Delay>PT30S</Delay></BootTrigger></Triggers>\r\n" +
-"  <Principals><Principal id=\"Author\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n" +
-"  <Settings>\r\n" +
-"    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n" +
-"    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n" +
-"    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n" +
-"    <StartWhenAvailable>true</StartWhenAvailable>\r\n" +
-"    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>\r\n" +
-"    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n" +
-"    <RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure>\r\n" +
-"  </Settings>\r\n" +
-"  <Actions Context=\"Author\"><Exec><Command>" + SecurityElement.Escape(dest) + "</Command><Arguments>" + SecurityElement.Escape(("--watch " + extraArgs).Trim()) + "</Arguments></Exec></Actions>\r\n" +
-"</Task>\r\n";
-        string xmlPath = Path.Combine(LogDir, "task.xml");
-        File.WriteAllText(xmlPath, xml, Encoding.Unicode);
-        if (Schtasks("/Create /TN " + TaskName + " /XML \"" + xmlPath + "\" /F") != 0) { Err(T("Не удалось создать задачу", "Cannot create the scheduled task")); return 1; }
-        Schtasks("/Run /TN " + TaskName);
-        Info(T("Автозапуск включён: задача '", "Autostart enabled: task '") + TaskName + T("' запущена, exe скопирован в ", "' is running, exe copied to ") + dest);
-        return 0;
-    }
-
-    static int RemoveTask()
-    {
-        int c;
-        Run(Path.Combine(Sys32, "schtasks.exe"), "/End /TN " + TaskName, out c);
-        Run(Path.Combine(Sys32, "schtasks.exe"), "/Delete /TN " + TaskName + " /F", out c);
-        Info(c == 0 ? T("Автозапуск убран", "Autostart removed") : T("Задачи автозапуска не было", "There was no autostart task"));
-        return 0;
+        try
+        {
+            string oldFlag = Path.Combine(LegacyDir, "dynamic-boost-off.flag");
+            if (File.Exists(oldFlag) && !File.Exists(FlagFile))
+            {
+                File.Copy(oldFlag, FlagFile);
+                Info(T("Перенесена настройка 'Dynamic Boost выключен' из ", "Migrated the 'Dynamic Boost off' setting from ") + LegacyDir);
+            }
+        }
+        catch (Exception e) { Warn(e.Message); }
     }
 
     // ---------------- modes ----------------
@@ -470,96 +429,18 @@ static class GpuPowerGuard
         catch (Exception e) { Err(e.Message); return 1; }
     }
 
-    static int RunWatch(bool fromMenu)
-    {
-        Watch = true;
-        bool created;
-        Mutex m;
-        // the autostart copy runs as SYSTEM and owns this mutex; an admin user may get "access denied"
-        // when opening it - that also means "another watcher is already running"
-        try { m = new Mutex(true, @"Global\GpuPowerGuardWatch", out created); }
-        catch (UnauthorizedAccessException) { m = null; created = false; }
-        catch (WaitHandleCannotBeOpenedException) { m = null; created = false; }
-        if (!created)
-        {
-            if (m != null) m.Dispose();
-            if (!fromMenu)
-            {
-                Info(T("Наблюдение уже запущено в другом процессе (автозапуск?) - второе не запускаю",
-                       "Watch mode is already running in another process (autostart?) - not starting a second one"));
-                return 0;
-            }
-            Console.WriteLine(T("Наблюдение уже идёт в фоне (автозапуск). Показываю его лог в реальном времени, Enter - выход.\n",
-                                "Watch mode is already running in the background (autostart). Showing its log live, press Enter to exit.\n"));
-            TailLog();
-            return 0;
-        }
-        using (m)
-        {
-            Info(T("Режим наблюдения запущен (", "Watch mode started (") + Version + T("), проверка каждые ", "), checking every ") + IntervalSec + T(" с", " s"));
-            while (true)
-            {
-                bool ok = false;
-                try { EnforceBoostOff(); ok = Repair(); } catch (Exception e) { Err(e.Message); }
-                if (ok) Thread.Sleep(IntervalSec * 1000);
-                else { Warn(T("Пауза 10 минут перед следующей попыткой", "Waiting 10 minutes before the next attempt")); Thread.Sleep(600 * 1000); }
-            }
-        }
-    }
-
-    // print the last lines of the log, then follow new lines until Enter
-    static void TailLog()
-    {
-        long pos = 0;
-        try
-        {
-            if (File.Exists(LogFile))
-            {
-                var lines = ReadShared(LogFile, 0, out pos).Replace("﻿", "").Split('\n');
-                foreach (var l in lines.Skip(Math.Max(0, lines.Length - 15)))
-                    if (l.Trim().Length > 0) Console.WriteLine(l.TrimEnd('\r'));
-            }
-        }
-        catch (Exception e) { Console.WriteLine(e.Message); }
-        while (true)
-        {
-            try { if (Console.KeyAvailable && Console.ReadKey(true).Key == ConsoleKey.Enter) return; }
-            catch { Console.ReadLine(); return; }
-            Thread.Sleep(1000);
-            try { string add = ReadShared(LogFile, pos, out pos); if (add.Length > 0) Console.Write(add.Replace("\r\n", "\n").Replace("\n", Environment.NewLine)); }
-            catch { }
-        }
-    }
-
-    static string ReadShared(string path, long from, out long end)
-    {
-        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        {
-            if (fs.Length < from) from = 0; // log was rotated
-            fs.Seek(from, SeekOrigin.Begin);
-            var bytes = new byte[fs.Length - from];
-            int n = 0;
-            while (n < bytes.Length) { int r = fs.Read(bytes, n, bytes.Length - n); if (r <= 0) break; n += r; }
-            end = from + n;
-            return new UTF8Encoding(false).GetString(bytes, 0, n);
-        }
-    }
-
     static void WaitEnter() { Console.Write(T("\nНажмите Enter, чтобы закрыть окно...", "\nPress Enter to close this window...")); Console.ReadLine(); }
 
-    static int Menu(string langArg)
+    static int Menu()
     {
-        Console.WriteLine("GpuPowerGuard " + Version + T(" - лимит мощности NVIDIA GPU", " - NVIDIA GPU power limit guard"));
+        Console.WriteLine("DellGpuPowerFix " + Version + T(" - фикс бага Dell 30W (лимит мощности NVIDIA GPU)", " - Dell 30W bug fix (NVIDIA GPU power limit)"));
         Console.WriteLine(T("Сейчас: ", "Now: ") + SafePower());
         Console.WriteLine(T("Dynamic Boost выключен навсегда: ", "Dynamic Boost permanently off: ") + (File.Exists(FlagFile) ? T("да", "yes") : T("нет", "no")));
         Console.WriteLine(T("Лог: ", "Log: ") + LogFile + "\n");
-        Console.WriteLine(T("  1 - проверить и вылечить сейчас", "  1 - check and repair now"));
-        Console.WriteLine(T("  2 - наблюдать в этом окне", "  2 - watch in this window"));
-        Console.WriteLine(T("  3 - включить автозапуск (следит всегда, в фоне)", "  3 - enable autostart (always watching in the background)"));
-        Console.WriteLine(T("  4 - убрать автозапуск", "  4 - remove autostart"));
-        Console.WriteLine(T("  5 - отключить Dynamic Boost навсегда (лимит больше не будет плавать)", "  5 - disable Dynamic Boost permanently (experimental fix of the cause)"));
-        Console.WriteLine(T("  6 - вернуть Dynamic Boost", "  6 - re-enable Dynamic Boost"));
-        Console.WriteLine(T("  7 - диагностика", "  7 - diagnostics"));
+        Console.WriteLine(T("  1 - проверить и вылечить", "  1 - check and repair"));
+        Console.WriteLine(T("  2 - отключить Dynamic Boost навсегда (эксперимент: может убрать причину)", "  2 - disable Dynamic Boost permanently (experimental fix of the cause)"));
+        Console.WriteLine(T("  3 - вернуть Dynamic Boost", "  3 - re-enable Dynamic Boost"));
+        Console.WriteLine(T("  4 - диагностика", "  4 - diagnostics"));
         Console.WriteLine(T("  0 - выход", "  0 - exit"));
         Console.Write(T("\nВыбор: ", "\nChoice: "));
         string c = (Console.ReadLine() ?? "").Trim();
@@ -570,12 +451,9 @@ static class GpuPowerGuard
             switch (c)
             {
                 case "1": code = Once(); break;
-                case "2": return RunWatch(true); // returns only after Enter in the live log view
-                case "3": code = InstallTask(langArg); break;
-                case "4": code = RemoveTask(); break;
-                case "5": code = BoostOff(); break;
-                case "6": code = BoostOn(); break;
-                case "7": code = Diagnose(); break;
+                case "2": code = BoostOff(); break;
+                case "3": code = BoostOn(); break;
+                case "4": code = Diagnose(); break;
                 default: return 0;
             }
         }
@@ -586,30 +464,24 @@ static class GpuPowerGuard
 
     static void Help()
     {
-        Console.WriteLine("GpuPowerGuard " + Version + "\n" + T(
+        Console.WriteLine("DellGpuPowerFix " + Version + "\n" + T(
+"Фикс бага Dell 30W: возвращает лимит мощности видеокарты NVIDIA, залипший на 20-30 Вт.\n" +
 "Без ключей - меню. Ключи:\n" +
 "  --status       только показать лимит (без прав админа); код 0 = OK, 2 = залип\n" +
 "  --once         проверить и вылечить\n" +
-"  --watch        наблюдать постоянно\n" +
-"  --install      автозапуск при старте Windows\n" +
-"  --remove       убрать автозапуск\n" +
 "  --boost-off    отключить Dynamic Boost навсегда\n" +
 "  --boost-on     вернуть Dynamic Boost\n" +
 "  --diagnose     собрать диагностику в diagnose.txt\n" +
-"  --interval N   период проверки в --watch, с (60)\n" +
 "  --settle N     ожидание после перезапуска устройства, с (15)\n" +
 "  --stuck-pct N  залип = лимит ниже N% штатного (50)\n" +
 "  --lang en|ru   язык",
+"Dell 30W bug fix: restores an NVIDIA laptop GPU power limit stuck at 20-30 W.\n" +
 "No arguments - menu. Options:\n" +
 "  --status       just print the limit (no admin needed); exit 0 = OK, 2 = stuck\n" +
 "  --once         check and repair\n" +
-"  --watch        watch continuously\n" +
-"  --install      autostart with Windows\n" +
-"  --remove       remove autostart\n" +
 "  --boost-off    disable Dynamic Boost permanently\n" +
 "  --boost-on     re-enable Dynamic Boost\n" +
 "  --diagnose     write diagnostics to diagnose.txt\n" +
-"  --interval N   check period in --watch, s (60)\n" +
 "  --settle N     wait after a device restart, s (15)\n" +
 "  --stuck-pct N  stuck = limit below N% of default (50)\n" +
 "  --lang en|ru   language"));
@@ -619,13 +491,11 @@ static class GpuPowerGuard
     {
         try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
         var a = args.Select(x => x.ToLowerInvariant().TrimStart('-', '/')).ToList();
-        string langArg = "";
         for (int i = 0; i < a.Count - 1; i++)
         {
             int v;
-            if (a[i] == "lang") { Ru = a[i + 1] == "ru"; langArg = "--lang " + (Ru ? "ru" : "en"); }
+            if (a[i] == "lang") Ru = a[i + 1] == "ru";
             if (!int.TryParse(a[i + 1], out v)) continue;
-            if (a[i] == "interval") IntervalSec = Math.Max(10, v);
             if (a[i] == "settle") SettleSec = Math.Max(3, v);
             if (a[i] == "stuck-pct") StuckPct = Math.Min(95, Math.Max(10, v));
         }
@@ -665,15 +535,13 @@ static class GpuPowerGuard
             { File.Copy(LogFile, LogFile + ".old", true); File.Delete(LogFile); }
         }
         catch { }
+        CleanupOldVersions();
 
-        if (a.Contains("remove")) return RemoveTask();
-        if (a.Contains("install")) return InstallTask(langArg);
         if (NvSmi == null) { Err(T("nvidia-smi не найден (драйвер NVIDIA установлен?)", "nvidia-smi not found (is the NVIDIA driver installed?)")); if (interactive) WaitEnter(); return 1; }
         if (a.Contains("boost-off")) return BoostOff();
         if (a.Contains("boost-on")) return BoostOn();
         if (a.Contains("diagnose")) return Diagnose();
-        if (a.Contains("watch")) return RunWatch(false);
         if (a.Contains("once")) return Once();
-        return Menu(langArg);
+        return Menu();
     }
 }
