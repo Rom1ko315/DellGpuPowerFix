@@ -1,7 +1,9 @@
 <!-- Language: English first, Русский ниже -->
+<a id="en"></a>
+
 # DellGpuPowerFix: Dell 30W bug fix
 
-**🇬🇧 English** · [🇷🇺 Русский](#-русский)
+**🇬🇧 English** · [🇷🇺 Русский](#ru)
 
 **Fix for the Dell 30W bug: NVIDIA laptop GPU stuck at 30W (or 25W) instead of its full power.**
 
@@ -16,7 +18,7 @@ the **Intel Dynamic Tuning Technology (Intel DTT)** services and, if needed, the
 >
 > 🧪 **Tested on:** Dell Precision 7770 · NVIDIA RTX A3000 12GB Laptop GPU · driver **621.40** · Windows 11 x64
 >
-> ⚠️ **May break after an NVIDIA driver update**, see [why](#️-may-break-after-a-driver-update).
+> ⚠️ **May break after an NVIDIA driver update**, see [why](#driver-update-en).
 
 ---
 
@@ -111,6 +113,8 @@ Other common causes of the Dell 30W bug:
 - Try menu **2** (Dynamic Boost off). If the limit gets worse, undo with **3**.
 - Run menu **4** and open an issue with `diagnose.txt` and the log attached.
 
+<a id="driver-update-en"></a>
+
 ## ⚠️ May break after a driver update
 
 The tool reads the power limit through `nvidia-smi`, whose fields and behavior change between
@@ -140,7 +144,7 @@ doing in a repo like this one.
   On AMD-CPU laptops step 2 (Intel DTT) is simply skipped.
 - Needs Windows 10 2004+ / Windows 11 x64, an NVIDIA driver with `nvidia-smi` (it ships with the driver), and .NET Framework 4.x (built into Windows).
 - Older drivers (before 621) should work through the `power.limit` fallback but were not re-tested.
-  Newer drivers may break it, see [May break after a driver update](#️-may-break-after-a-driver-update).
+  Newer drivers may break it, see [May break after a driver update](#driver-update-en).
 
 ## Build from source
 
@@ -179,9 +183,11 @@ The same works with Codex, Cursor, Copilot and others that read `AGENTS.md`.
 ---
 ---
 
+<a id="ru"></a>
+
 # 🇷🇺 Русский
 
-[🇬🇧 English](#dellgpupowerfix-dell-30w-bug-fix) · **🇷🇺 Русский**
+[🇬🇧 English](#en) · **🇷🇺 Русский**
 
 **Фикс бага Dell 30W: видеокарта NVIDIA в ноутбуке залипает на 30 Вт (или 25 Вт) вместо полной мощности.**
 
@@ -196,7 +202,7 @@ DellGpuPowerFix — маленькая программа для Windows: оди
 >
 > 🧪 **Проверено на:** Dell Precision 7770 · NVIDIA RTX A3000 12GB Laptop GPU · драйвер **621.40** · Windows 11 x64
 >
-> ⚠️ **Может сломаться после обновления драйвера NVIDIA**, см. [почему](#️-может-сломаться-после-обновления-драйвера).
+> ⚠️ **Может сломаться после обновления драйвера NVIDIA**, см. [почему](#driver-update-ru).
 
 ---
 
@@ -294,6 +300,8 @@ Intel Innovation Platform Framework и контроллером ноутбука
 - Попробуй пункт **2** (Dynamic Boost выкл). Если стало хуже, верни пунктом **3**.
 - Запусти пункт **4** и открой issue, приложив `diagnose.txt` и лог.
 
+<a id="driver-update-ru"></a>
+
 ## ⚠️ Может сломаться после обновления драйвера
 
 Программа читает лимит мощности через `nvidia-smi`. Её поля и поведение меняются от версии
@@ -323,7 +331,7 @@ Intel Innovation Platform Framework и контроллером ноутбука
   На ноутбуках с процессором AMD шаг 2 (Intel DTT) просто пропускается.
 - Нужны Windows 10 2004+ / Windows 11 x64, драйвер NVIDIA с `nvidia-smi` (он идёт в комплекте с драйвером) и .NET Framework 4.x (встроен в Windows).
 - Более старые драйверы (до 621) должны работать через запасное поле `power.limit`, но заново не проверялись.
-  Более новые могут сломать программу, см. [Может сломаться после обновления драйвера](#️-может-сломаться-после-обновления-драйвера).
+  Более новые могут сломать программу, см. [Может сломаться после обновления драйвера](#driver-update-ru).
 
 ## Сборка из исходников
 
